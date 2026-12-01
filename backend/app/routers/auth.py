@@ -17,7 +17,6 @@ from app.core.security import (
 from app.database.connection import get_db
 from app.models import User
 from app.schemas.auth import (
-    ApiResponse,
     LoginData,
     RefreshData,
     RefreshRequest,
@@ -25,6 +24,7 @@ from app.schemas.auth import (
     UserPublic,
     UserRegister,
 )
+from app.schemas.common import ApiResponse
 
 
 router = APIRouter(prefix="/api/auth", tags=["authentication"])

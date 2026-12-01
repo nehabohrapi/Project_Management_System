@@ -1,8 +1,6 @@
 from datetime import datetime
-from typing import Generic, TypeVar
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
-
 
 class UserRegister(BaseModel):
     name: str = Field(min_length=1, max_length=100)
@@ -57,12 +55,3 @@ class RefreshData(BaseModel):
     refresh_token: str
     token_type: str = "bearer"
     expires_in: int
-
-
-DataT = TypeVar("DataT")
-
-
-class ApiResponse(BaseModel, Generic[DataT]):
-    success: bool = True
-    message: str
-    data: DataT

@@ -30,13 +30,13 @@ def authorization_context():
         owner = User(name="Owner", email="owner@example.com", password_hash="hash")
         assignee = User(
             name="Assignee",
-            email="assignee@example.com",
+            email="outsider@example.com",
             password_hash="hash",
         )
         member = User(name="Member", email="member@example.com", password_hash="hash")
         outsider = User(
             name="Outsider",
-            email="outsider@example.com",
+            email="assignee@example.com",
             password_hash="hash",
         )
         db.add_all([owner, assignee, member, outsider])
