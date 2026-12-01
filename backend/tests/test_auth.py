@@ -35,6 +35,8 @@ def client():
 
 
 def test_register_login_and_access_protected_current_user(client):
+    assert client.post("/api/auth/logout").status_code == 401
+
     registration = client.post(
         "/api/auth/register",
         json={
@@ -88,6 +90,17 @@ def test_register_login_and_access_protected_current_user(client):
         headers={"Authorization": f"Bearer {token_data['refresh_token']}"},
     )
     assert refresh_token_cannot_authenticate_requests.status_code == 401
+
+    logout = client.post(
+        "/api/auth/logout",
+        headers={"Authorization": f"Bearer {token_data['access_token']}"},
+    )
+    assert logout.status_code == 200
+    assert logout.json() == {
+        "success": True,
+        "message": "Logged out",
+        "data": None,
+    }
 
 
 def test_register_rejects_duplicate_email_and_login_rejects_bad_password(client):

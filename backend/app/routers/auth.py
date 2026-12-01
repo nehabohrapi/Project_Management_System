@@ -136,6 +136,13 @@ def refresh_access_token(
     )
 
 
+@router.post("/logout", response_model=ApiResponse[None])
+def logout(
+    _user: Annotated[User, Depends(get_current_user)],
+) -> ApiResponse[None]:
+    return ApiResponse(message="Logged out", data=None)
+
+
 @router.get("/me", response_model=ApiResponse[UserPublic])
 def current_user(
     user: Annotated[User, Depends(get_current_user)],
