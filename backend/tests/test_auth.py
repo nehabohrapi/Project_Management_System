@@ -4,6 +4,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.core.security import create_access_token
 from app.database.connection import get_db
 from app.main import app
 from app.models import User
@@ -27,7 +28,7 @@ def client():
             db.close()
 
     app.dependency_overrides[get_db] = override_get_db
-    with TestClient(app) as test_client:
+    with TestClient(app, raise_server_exceptions=False) as test_client:
         yield test_client
     app.dependency_overrides.clear()
     User.__table__.drop(engine)
@@ -134,3 +135,43 @@ def test_registration_validates_password_length(client):
     )
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
+def test_unknown_route_returns_standard_not_found_envelope(client):
+    response = client.get("/api/unknown")
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "NOT_FOUND"
+
+
+def test_cors_preflight_allows_configured_local_frontend(client):
+    response = client.options(
+        "/api/auth/login",
+        headers={
+            "Origin": "http://localhost:5173",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "authorization,content-type",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "http://localhost:5173"
+
+
+def test_unhandled_error_returns_safe_500_envelope_and_is_logged(client, caplog):
+    def failing_db():
+        raise RuntimeError("database internals should not be exposed")
+
+    app.dependency_overrides[get_db] = failing_db
+    response = client.get(
+        "/api/auth/me",
+        headers={"Authorization": f"Bearer {create_access_token('1')}"},
+    )
+
+    assert response.status_code == 500
+    assert response.json() == {
+        "success": False,
+        "message": "An unexpected error occurred",
+        "error": {"code": "INTERNAL_ERROR", "details": []},
+    }
+    assert "database internals should not be exposed" in caplog.text
