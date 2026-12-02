@@ -155,7 +155,7 @@ def _require_assignee_is_member(
 ) -> None:
     if assignee_id is not None and not _is_member(db, assignee_id, project_id):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail={
                 "message": "Invalid task assignee",
                 "details": [
@@ -191,7 +191,7 @@ def _require_completable(
 
     if details:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail={
                 "message": "Task cannot be completed",
                 "details": details,
