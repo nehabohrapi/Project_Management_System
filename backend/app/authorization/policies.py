@@ -65,7 +65,14 @@ def authorize(
         return
 
     if policy in {Policy.TASK_UPDATE, Policy.TASK_COMPLETE}:
-        _require_task_editor(user, task)
+        owner_assignment = (
+            policy == Policy.TASK_UPDATE
+            and user.id == project.owner_id
+            and changes is not None
+            and set(changes) == {"assignee_id"}
+        )
+        if not owner_assignment:
+            _require_task_editor(user, task)
         proposed_assignee_id = (
             changes["assignee_id"]
             if changes is not None and "assignee_id" in changes

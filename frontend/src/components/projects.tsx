@@ -389,20 +389,12 @@ function Projects() {
                       members
                     </span>
                   </div>
-                  <div className="mt-4 flex items-center justify-between">
-                    <Link
-                      className="text-sm font-semibold text-indigo-600 hover:text-indigo-700"
-                      to={`/projects/${project.id}`}
-                    >
-                      Open project
-                    </Link>
-                    <Link
-                      className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
-                      to={`/projects/${project.id}#team`}
-                    >
-                      Team
-                    </Link>
-                  </div>
+                  <Link
+                    className="mt-4 text-sm font-semibold text-indigo-600 hover:text-indigo-700"
+                    to={`/projects/${project.id}`}
+                  >
+                    Open project
+                  </Link>
                 </article>
               ))}
             </section>

@@ -1,6 +1,6 @@
 import axios from "axios";
 import { useEffect, useState } from "react";
-import { Navigate } from "react-router-dom";
+import { Link, Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "../lib/auth-state";
 import { api, type ApiResponse } from "../lib/api";
 import WorkspaceSidebar from "./workspace-sidebar";
@@ -78,6 +78,7 @@ function formatDueDate(value: string | null) {
 
 function Dashboard() {
   const { session, signOut } = useAuth();
+  const location = useLocation();
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(true);
@@ -119,6 +120,14 @@ function Dashboard() {
       isCurrent = false;
     };
   }, [accessToken, retry]);
+
+  useEffect(() => {
+    if (location.hash === "#recent-tasks" && data) {
+      document
+        .getElementById("recent-tasks")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [data, location.hash]);
 
   if (!session) {
     return <Navigate replace to="/login" />;
@@ -267,9 +276,12 @@ function Dashboard() {
                         {data.recent_tasks.map((task) => (
                           <tr key={task.id} className="hover:bg-slate-50">
                             <td className="px-6 py-4">
-                              <p className="font-medium text-slate-800">
+                              <Link
+                                className="font-medium text-indigo-700 hover:underline"
+                                to={`/tasks/${task.id}`}
+                              >
                                 {task.title}
-                              </p>
+                              </Link>
                               <p className="mt-1 text-xs text-slate-500">
                                 Project #{task.project_id}
                               </p>

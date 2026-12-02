@@ -190,6 +190,37 @@ def test_task_read_update_delete_obey_membership_and_editor_policies(task_api):
     ).status_code == 404
 
 
+def test_project_owner_can_reassign_member_created_task(task_api):
+    client = task_api["client"]
+    project = _create_project(client, task_api["owner_token"])
+    _add_member(
+        client,
+        task_api["owner_token"],
+        project["id"],
+        task_api["member_id"],
+    )
+    task = _create_task(
+        client,
+        task_api["member_token"],
+        project["id"],
+    )
+
+    reassigned = client.patch(
+        f"/api/tasks/{task['id']}",
+        headers=_headers(task_api["owner_token"]),
+        json={"assignee_id": task_api["member_id"]},
+    )
+    assert reassigned.status_code == 200
+    assert reassigned.json()["data"]["assignee_id"] == task_api["member_id"]
+
+    unrelated_edit = client.patch(
+        f"/api/tasks/{task['id']}",
+        headers=_headers(task_api["owner_token"]),
+        json={"title": "Owner cannot edit member-created task"},
+    )
+    assert unrelated_edit.status_code == 403
+
+
 def test_task_completion_requires_assignee_title_and_description(task_api):
     client = task_api["client"]
     project = _create_project(client, task_api["owner_token"])
