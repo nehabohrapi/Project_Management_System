@@ -8,7 +8,7 @@ from starlette.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
 from app.core.logging_config import configure_logging
-from app.routers import auth_router, projects_router
+from app.routers import auth_router, projects_router, tasks_router
 
 
 configure_logging()
@@ -29,6 +29,7 @@ app.add_middleware(
 )
 app.include_router(auth_router)
 app.include_router(projects_router)
+app.include_router(tasks_router)
 
 
 @app.exception_handler(StarletteHTTPException)
