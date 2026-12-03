@@ -42,6 +42,7 @@ interface TaskPage {
 interface ProjectOption {
   id: number;
   name: string;
+  owner_id: number;
 }
 
 interface TaskAssigneeOption {
@@ -230,7 +231,9 @@ function Tasks() {
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [projectsError, setProjectsError] = useState("");
+  const [taskActionError, setTaskActionError] = useState("");
   const [reload, setReload] = useState(0);
+  const [deletingTaskId, setDeletingTaskId] = useState<number | null>(null);
   const [isCreateFormOpen, setIsCreateFormOpen] = useState(false);
   const [projectId, setProjectId] = useState("");
   const [assigneeProjectId, setAssigneeProjectId] = useState("");
@@ -498,6 +501,36 @@ function Tasks() {
     }
   };
 
+  const handleDeleteTask = async (task: Task) => {
+    const project = projects.find((item) => item.id === task.project_id);
+    if (
+      !accessToken ||
+      !project ||
+      project.owner_id !== session?.user.id ||
+      task.status !== "Todo"
+    ) {
+      return;
+    }
+    if (!window.confirm(`Delete "${task.title}"? This cannot be undone.`)) {
+      return;
+    }
+
+    setTaskActionError("");
+    setDeletingTaskId(task.id);
+    try {
+      await api.delete(`/api/tasks/${task.id}`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      setLoadError("");
+      setIsLoading(true);
+      setReload((attempt) => attempt + 1);
+    } catch (requestError: unknown) {
+      setTaskActionError(getErrorMessage(requestError));
+    } finally {
+      setDeletingTaskId(null);
+    }
+  };
+
   const displayedStatuses =
     activeStatus === "All" ? [...taskStatuses] : [activeStatus];
   if (searchTerm.trim() && activeStatus === "All") {
@@ -687,6 +720,15 @@ function Tasks() {
               role="alert"
             >
               {loadError}
+            </p>
+          )}
+
+          {taskActionError && (
+            <p
+              className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800"
+              role="alert"
+            >
+              {taskActionError}
             </p>
           )}
 
@@ -892,13 +934,30 @@ function Tasks() {
                                 </span>
                               </td>
                               <td className="px-3 py-3 text-right">
-                                <Link
-                                  aria-label={`View ${task.title}`}
-                                  className="rounded px-2 py-1 font-bold tracking-widest text-slate-500 hover:bg-slate-100 hover:text-indigo-700"
-                                  to={`/tasks/${task.id}`}
-                                >
-                                  ...
-                                </Link>
+                                <div className="flex items-center justify-end gap-2">
+                                  <Link
+                                    aria-label={`View ${task.title}`}
+                                    className="rounded px-2 py-1 font-bold tracking-widest text-slate-500 hover:bg-slate-100 hover:text-indigo-700"
+                                    to={`/tasks/${task.id}`}
+                                  >
+                                    ...
+                                  </Link>
+                                  {task.status === "Todo" &&
+                                    projects.find(
+                                      (project) =>
+                                        project.id === task.project_id,
+                                    )?.owner_id === session.user.id && (
+                                      <button
+  aria-label={`Delete ${task.title}`}
+  className="inline-flex items-center justify-center rounded-lg bg-rose-600 px-4 py-2 text-base font-semibold text-white shadow-sm transition hover:bg-rose-700 focus:outline-none focus:ring-2 focus:ring-rose-300 focus:ring-offset-1 active:bg-rose-800 disabled:cursor-not-allowed disabled:opacity-60"
+  disabled={deletingTaskId === task.id}
+  onClick={() => void handleDeleteTask(task)}
+  type="button"
+>
+  {deletingTaskId === task.id ? "Deleting..." : "Delete"}
+</button>
+                                    )}
+                                </div>
                               </td>
                             </tr>
                           ))}

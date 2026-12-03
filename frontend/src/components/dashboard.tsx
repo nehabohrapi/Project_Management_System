@@ -1,5 +1,5 @@
 import axios from "axios";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "../lib/auth-state";
 import { api, type ApiResponse } from "../lib/api";
@@ -33,6 +33,25 @@ interface DashboardData {
   };
   recent_tasks: DashboardTask[];
   assigned_tasks: DashboardTask[];
+}
+
+interface DashboardProject {
+  id: number;
+  name: string;
+  description: string | null;
+  member_count: number;
+  task_count: number;
+}
+
+interface DashboardProjectPage {
+  items: DashboardProject[];
+  pagination: {
+    total: number;
+  };
+}
+
+interface CreatedProject {
+  name: string;
 }
 
 interface ApiError {
@@ -84,6 +103,19 @@ function Dashboard() {
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [retry, setRetry] = useState(0);
+  const [projectSearchInput, setProjectSearchInput] = useState("");
+  const [projectSearch, setProjectSearch] = useState<string | null>(null);
+  const [projectResults, setProjectResults] = useState<DashboardProject[]>([]);
+  const [projectResultTotal, setProjectResultTotal] = useState(0);
+  const [isSearchingProjects, setIsSearchingProjects] = useState(false);
+  const [projectSearchError, setProjectSearchError] = useState("");
+  const [projectSearchRetry, setProjectSearchRetry] = useState(0);
+  const [isCreateFormOpen, setIsCreateFormOpen] = useState(false);
+  const [projectName, setProjectName] = useState("");
+  const [projectDescription, setProjectDescription] = useState("");
+  const [isCreatingProject, setIsCreatingProject] = useState(false);
+  const [createProjectError, setCreateProjectError] = useState("");
+  const [notice, setNotice] = useState("");
   const accessToken = session?.access_token;
 
   useEffect(() => {
@@ -123,12 +155,104 @@ function Dashboard() {
   }, [accessToken, retry]);
 
   useEffect(() => {
+    if (!accessToken || projectSearch === null) {
+      return;
+    }
+
+    let isCurrent = true;
+    const searchProjects = async () => {
+      setIsSearchingProjects(true);
+      setProjectSearchError("");
+
+      try {
+        const response = await api.get<ApiResponse<DashboardProjectPage>>(
+          "/api/projects",
+          {
+            headers: { Authorization: `Bearer ${accessToken}` },
+            params: { page: 1, limit: 6, search: projectSearch },
+          },
+        );
+        if (isCurrent) {
+          setProjectResults(response.data.data.items);
+          setProjectResultTotal(response.data.data.pagination.total);
+        }
+      } catch (requestError: unknown) {
+        if (isCurrent) {
+          setProjectSearchError(getErrorMessage(requestError));
+        }
+      } finally {
+        if (isCurrent) {
+          setIsSearchingProjects(false);
+        }
+      }
+    };
+
+    void searchProjects();
+
+    return () => {
+      isCurrent = false;
+    };
+  }, [accessToken, projectSearch, projectSearchRetry]);
+
+  useEffect(() => {
     if (location.hash === "#recent-tasks" && data) {
       document
         .getElementById("recent-tasks")
         ?.scrollIntoView({ behavior: "smooth", block: "start" });
     }
   }, [data, location.hash]);
+
+  const handleProjectSearch = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const query = projectSearchInput.trim();
+    setProjectSearchError("");
+    setProjectResults([]);
+    setProjectResultTotal(0);
+    setProjectSearchRetry((attempt) => attempt + 1);
+    setProjectSearch(query || null);
+  };
+
+  const handleCreateProject = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setCreateProjectError("");
+    setNotice("");
+    setIsCreatingProject(true);
+
+    try {
+      const response = await api.post<ApiResponse<CreatedProject>>(
+        "/api/projects",
+        {
+          name: projectName.trim(),
+          description: projectDescription.trim() || null,
+        },
+        {
+          headers: { Authorization: `Bearer ${session?.access_token}` },
+        },
+      );
+      const createdName = response.data.data.name;
+      setNotice(`Project created: ${createdName}`);
+      setProjectName("");
+      setProjectDescription("");
+      setIsCreateFormOpen(false);
+      setProjectSearchInput(createdName);
+      setProjectResults([]);
+      setProjectResultTotal(0);
+      setProjectSearchRetry((attempt) => attempt + 1);
+      setProjectSearch(createdName);
+      setData((currentData) =>
+        currentData
+          ? {
+              ...currentData,
+              project_count: currentData.project_count + 1,
+            }
+          : currentData,
+      );
+    } catch (requestError: unknown) {
+      setCreateProjectError(getErrorMessage(requestError));
+    } finally {
+      setIsCreatingProject(false);
+    }
+  };
 
   if (!session) {
     return <Navigate replace to="/login" />;
@@ -151,17 +275,75 @@ function Dashboard() {
 
       <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-10 lg:py-9">
         <header
-          className="mb-8 flex items-center justify-between gap-4"
+          className="mb-6 flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between"
           id="overview"
         >
           <div>
-            <p className="text-sm font-medium text-indigo-600">Workspace</p>
+            <p className="text-sm font-medium text-indigo-600"></p>
             <h1 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">
-              Dashboard
+              Welcome
             </h1>
             <p className="mt-1 text-sm text-slate-500">
               Here&apos;s what&apos;s happening with your projects.
             </p>
+          </div>
+          <div className="flex w-full flex-col gap-3 sm:flex-row sm:items-center lg:w-auto">
+            <form
+              className="flex w-full gap-2 sm:w-80"
+              onSubmit={handleProjectSearch}
+            >
+              <label className="sr-only" htmlFor="dashboard-project-search">
+                Search projects by name
+              </label>
+              <div className="relative min-w-0 flex-1">
+                <svg
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth="1.8"
+                  viewBox="0 0 24 24"
+                >
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="m16 16 4 4" />
+                </svg>
+                <input
+                  className="w-full rounded-lg border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-sm text-slate-700 outline-none placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                  id="dashboard-project-search"
+                  maxLength={150}
+                  onChange={(event) => setProjectSearchInput(event.target.value)}
+                  placeholder="Search projects..."
+                  type="search"
+                  value={projectSearchInput}
+                />
+              </div>
+              <button
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+                type="submit"
+              >
+                Search
+              </button>
+            </form>
+            <button
+              aria-expanded={isCreateFormOpen}
+              className="whitespace-nowrap rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
+              onClick={() => {
+                setIsCreateFormOpen((isOpen) => !isOpen);
+                setCreateProjectError("");
+              }}
+              type="button"
+            >
+              {isCreateFormOpen ? "Close form" : "Create project"}
+            </button>
+            <button
+              className="whitespace-nowrap rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+              onClick={signOut}
+              type="button"
+            >
+              Sign out
+            </button>
           </div>
         </header>
 
@@ -189,6 +371,153 @@ function Dashboard() {
               Try again
             </button>
           </div>
+        )}
+
+        {(projectSearchError || projectSearch !== null) && (
+          <section
+            aria-label="Project search results"
+            className="mb-6 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
+          >
+            {projectSearchError && (
+              <div
+                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800"
+                role="alert"
+              >
+                <span>{projectSearchError}</span>
+                <button
+                  className="font-semibold underline underline-offset-2"
+                  onClick={() =>
+                    setProjectSearchRetry((attempt) => attempt + 1)
+                  }
+                  type="button"
+                >
+                  Try again
+                </button>
+              </div>
+            )}
+
+            {projectSearch !== null && (
+              <div aria-live="polite">
+                <h3 className="mb-3 text-sm font-semibold text-slate-700">
+                  Search results for &ldquo;{projectSearch}&rdquo;
+                </h3>
+                {isSearchingProjects ? (
+                  <p className="text-sm text-slate-500">
+                    Searching projects...
+                  </p>
+                ) : projectSearchError ? null : projectResults.length === 0 ? (
+                  <p className="text-sm text-slate-500">
+                    No projects match that name.
+                  </p>
+                ) : (
+                  <ul className="divide-y divide-slate-100 rounded-xl border border-slate-100">
+                    {projectResults.map((project) => (
+                      <li
+                        className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                        key={project.id}
+                      >
+                        <div className="min-w-0">
+                          <Link
+                            className="font-medium text-indigo-700 hover:underline"
+                            to={`/projects/${project.id}`}
+                          >
+                            {project.name}
+                          </Link>
+                          <p className="mt-1 truncate text-sm text-slate-500">
+                            {project.description || "No description provided."}
+                          </p>
+                        </div>
+                        <span className="shrink-0 text-xs text-slate-500">
+                          {project.task_count} tasks · {project.member_count}{" "}
+                          members
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {!isSearchingProjects &&
+                  !projectSearchError &&
+                  projectResultTotal > projectResults.length && (
+                    <Link
+                      className="mt-3 inline-block text-sm font-medium text-indigo-600 hover:text-indigo-700"
+                      to="/projects"
+                    >
+                      Browse all projects
+                    </Link>
+                  )}
+              </div>
+            )}
+          </section>
+        )}
+
+        {isCreateFormOpen && (
+          <form
+            className="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6"
+            id="dashboard-create-project"
+            onSubmit={handleCreateProject}
+          >
+            <h2 className="mb-4 font-semibold">Create a project</h2>
+            <div className="grid gap-4 md:grid-cols-2">
+              <div>
+                <label
+                  className="mb-2 block text-sm font-medium text-slate-700"
+                  htmlFor="dashboard-project-name"
+                >
+                  Project name
+                </label>
+                <input
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                  id="dashboard-project-name"
+                  maxLength={150}
+                  onChange={(event) => setProjectName(event.target.value)}
+                  placeholder="e.g. Website redesign"
+                  required
+                  value={projectName}
+                />
+              </div>
+              <div>
+                <label
+                  className="mb-2 block text-sm font-medium text-slate-700"
+                  htmlFor="dashboard-project-description"
+                >
+                  Description <span className="font-normal text-slate-400">(optional)</span>
+                </label>
+                <textarea
+                  className="min-h-11 w-full resize-y rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                  id="dashboard-project-description"
+                  onChange={(event) =>
+                    setProjectDescription(event.target.value)
+                  }
+                  placeholder="What is this project about?"
+                  rows={2}
+                  value={projectDescription}
+                />
+              </div>
+            </div>
+            {createProjectError && (
+              <p className="mt-4 text-sm text-rose-700" role="alert">
+                {createProjectError}
+              </p>
+            )}
+            <div className="mt-4 flex justify-end">
+              <button
+                className="rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
+                disabled={isCreatingProject}
+                type="submit"
+              >
+                {isCreatingProject ? "Creating..." : "Create project"}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {notice && (
+          <p
+            className="mb-5 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
+            role="status"
+          >
+            {notice}
+          </p>
         )}
 
         {data && (

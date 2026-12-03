@@ -25,7 +25,7 @@ function Login() {
     try {
       const response = await api.post<ApiResponse<AuthSession>>(
         "/api/auth/login",
-        { email, password },
+        { email: email.trim(), password },
       );
       signIn(response.data.data);
       setPassword("");
@@ -64,15 +64,18 @@ function Login() {
 
           {/* Email */}
           <div className="mb-5">
-            <label className="block mb-2 font-medium">
+            <label className="block mb-2 font-medium" htmlFor="login-email">
               Email Address
             </label>
 
             <input
+              id="login-email"
               type="email"
+              autoComplete="email"
               placeholder="Enter your email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
+              maxLength={254}
               required
               className="w-full border border-gray-300 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500"
             />
@@ -80,15 +83,18 @@ function Login() {
 
           {/* Password */}
           <div className="mb-6">
-            <label className="block mb-2 font-medium">
+            <label className="block mb-2 font-medium" htmlFor="login-password">
               Password
             </label>
 
             <input
+              id="login-password"
               type="password"
-              placeholder="Enter your password"
+              autoComplete="current-password"
+              placeholder="Enter your password (at least 8 characters)"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
+              minLength={8}
               required
               className="w-full border border-gray-300 rounded-lg p-3 outline-none focus:ring-2 focus:ring-blue-500"
             />
