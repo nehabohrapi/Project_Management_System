@@ -83,7 +83,7 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: Validate Compose configuration
-        run: docker compose config --quiet
+        run: cp .env.example .env && docker compose config --quiet
 
       - name: Log in to GitHub Container Registry
         if: github.event_name != 'pull_request'
