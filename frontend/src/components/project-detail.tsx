@@ -17,8 +17,12 @@ type TaskPriority = "Low" | "Medium" | "High";
 interface ProjectMember {
   user_id: number;
   name: string;
-  email: string;
   joined_at: string;
+}
+
+interface TaskAssigneeOption {
+  user_id: number;
+  name: string;
 }
 
 interface ProjectDetailData {
@@ -28,13 +32,13 @@ interface ProjectDetailData {
   owner_id: number;
   created_at: string;
   updated_at: string;
-  members: ProjectMember[];
+  members: ProjectMember[] | null;
   task_counts: {
     total: number;
     todo: number;
     in_progress: number;
     completed: number;
-  };
+  } | null;
 }
 
 interface Task {
@@ -112,6 +116,9 @@ function ProjectDetail() {
   const projectId = Number(projectIdParam);
   const accessToken = session?.access_token;
   const [project, setProject] = useState<ProjectDetailData | null>(null);
+  const isProjectOwner = Boolean(
+    project && session && project.owner_id === session.user.id,
+  );
   const [taskPage, setTaskPage] = useState<TaskPage | null>(null);
   const [taskPageNumber, setTaskPageNumber] = useState(1);
   const [reload, setReload] = useState(0);
@@ -130,13 +137,24 @@ function ProjectDetail() {
   const [taskPriority, setTaskPriority] = useState<TaskPriority>("Medium");
   const [taskDueDate, setTaskDueDate] = useState("");
   const [taskAssigneeId, setTaskAssigneeId] = useState("");
+  const [taskAssigneeOptions, setTaskAssigneeOptions] = useState<
+    TaskAssigneeOption[]
+  >([]);
+  const [taskAssigneeProjectId, setTaskAssigneeProjectId] = useState<
+    number | null
+  >(null);
+  const [taskAssigneeLoadError, setTaskAssigneeLoadError] = useState<{
+    projectId: number;
+    message: string;
+  } | null>(null);
   const [isSavingTask, setIsSavingTask] = useState(false);
-  const [memberEmail, setMemberEmail] = useState("");
+  const [memberName, setMemberName] = useState("");
   const [isAddingMember, setIsAddingMember] = useState(false);
   const [updatingTaskId, setUpdatingTaskId] = useState<number | null>(null);
   const [assigningTaskId, setAssigningTaskId] = useState<number | null>(null);
   const [removingMemberId, setRemovingMemberId] = useState<number | null>(null);
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
+  const currentProjectId = project?.id;
 
   useEffect(() => {
     if (!accessToken || !Number.isInteger(projectId) || projectId < 1) {
@@ -147,7 +165,7 @@ function ProjectDetail() {
     const loadProject = async () => {
       try {
         const headers = { Authorization: `Bearer ${accessToken}` };
-        const [projectResponse, taskResponse] = await Promise.all([
+        const [projectResult, taskResult] = await Promise.allSettled([
           api.get<ApiResponse<ProjectDetailData>>(`/api/projects/${projectId}`, {
             headers,
           }),
@@ -159,9 +177,19 @@ function ProjectDetail() {
             },
           ),
         ]);
-        if (isCurrent) {
-          setProject(projectResponse.data.data);
-          setTaskPage(taskResponse.data.data);
+        if (!isCurrent) {
+          return;
+        }
+
+        if (projectResult.status === "rejected") {
+          throw projectResult.reason;
+        }
+        setProject(projectResult.value.data.data);
+
+        if (taskResult.status === "fulfilled") {
+          setTaskPage(taskResult.value.data.data);
+        } else {
+          setLoadError(getErrorMessage(taskResult.reason));
         }
       } catch (requestError: unknown) {
         if (isCurrent) {
@@ -182,6 +210,50 @@ function ProjectDetail() {
   }, [accessToken, projectId, reload, taskPageNumber]);
 
   useEffect(() => {
+    if (!accessToken || isProjectOwner || !currentProjectId) {
+      return;
+    }
+
+    let isCurrent = true;
+
+    const loadTaskAssignees = async () => {
+      try {
+        const response = await api.get<ApiResponse<TaskAssigneeOption[]>>(
+          `/api/projects/${currentProjectId}/assignees`,
+          {
+            headers: { Authorization: `Bearer ${accessToken}` },
+          },
+        );
+        if (isCurrent) {
+          setTaskAssigneeOptions(response.data.data);
+          setTaskAssigneeProjectId(currentProjectId);
+          setTaskAssigneeLoadError(null);
+        }
+      } catch (requestError: unknown) {
+        if (isCurrent) {
+          setTaskAssigneeLoadError({
+            projectId: currentProjectId,
+            message: getErrorMessage(requestError),
+          });
+        }
+      }
+    };
+
+    void loadTaskAssignees();
+    return () => {
+      isCurrent = false;
+    };
+  }, [accessToken, currentProjectId, isProjectOwner]);
+
+  useEffect(() => {
+    if (
+      project &&
+      !isProjectOwner &&
+      location.hash === "#team"
+    ) {
+      navigate(`${location.pathname}#overview`, { replace: true });
+      return;
+    }
     if (!project || !["#overview", "#tasks", "#team"].includes(location.hash)) {
       return;
     }
@@ -197,7 +269,13 @@ function ProjectDetail() {
       });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [location.hash, project]);
+  }, [
+    isProjectOwner,
+    location.hash,
+    location.pathname,
+    navigate,
+    project,
+  ]);
 
   if (!session) {
     return <Navigate replace to="/login" />;
@@ -316,13 +394,13 @@ function ProjectDetail() {
     try {
       const response = await api.post<ApiResponse<ProjectMember>>(
         `/api/projects/${projectId}/members`,
-        { email: memberEmail.trim() },
+        { name: memberName.trim() },
         {
           headers: { Authorization: `Bearer ${session.access_token}` },
         },
       );
       setProject((current) =>
-        current
+        current?.members
           ? {
               ...current,
               members: [...current.members, response.data.data],
@@ -330,7 +408,7 @@ function ProjectDetail() {
           : current,
       );
       setNotice(`${response.data.data.name} added to the project.`);
-      setMemberEmail("");
+      setMemberName("");
     } catch (requestError: unknown) {
       setActionError(getErrorMessage(requestError));
     } finally {
@@ -354,7 +432,7 @@ function ProjectDetail() {
         },
       );
       setProject((current) =>
-        current
+        current?.members
           ? {
               ...current,
               members: current.members.filter(
@@ -380,10 +458,10 @@ function ProjectDetail() {
     setNotice("");
     if (
       status === "Completed" &&
-      (!task.assignee_id || !task.description?.trim())
+      (!task.title.trim() || !task.assignee_id || !task.description?.trim())
     ) {
       setActionError(
-        "Add an assignee and a task description before completing this task.",
+        "Add a task title, assignee, and description before completing this task.",
       );
       return;
     }
@@ -425,9 +503,16 @@ function ProjectDetail() {
       setSelectedTask((current) =>
         current?.id === task.id ? response.data.data : current,
       );
+      const assigneeName =
+        projectMembers.find(
+          (member) => member.user_id === Number(assigneeValue),
+        )?.name ??
+        taskAssigneeOptions.find(
+          (member) => member.user_id === Number(assigneeValue),
+        )?.name;
       setNotice(
         assigneeValue
-          ? `Task assigned to ${project?.members.find((member) => member.user_id === Number(assigneeValue))?.name ?? "member"}.`
+          ? `Task assigned to ${assigneeName ?? "member"}.`
           : "Task unassigned.",
       );
       refreshProject();
@@ -445,16 +530,40 @@ function ProjectDetail() {
   };
 
   const canManageMembers = project?.owner_id === session.user.id;
-  const isProjectOwner = canManageMembers;
+  const projectMembers = project?.members ?? [];
+  const assigneeErrorForProject = taskAssigneeLoadError;
+  const currentTaskAssigneeError =
+    assigneeErrorForProject &&
+    assigneeErrorForProject.projectId === currentProjectId
+      ? assigneeErrorForProject.message
+      : "";
+  const isLoadingTaskAssignees =
+    !isProjectOwner &&
+    currentProjectId !== undefined &&
+    taskAssigneeProjectId !== currentProjectId &&
+    !currentTaskAssigneeError;
+  const taskAssignees = isProjectOwner
+    ? projectMembers
+    : taskAssigneeProjectId === currentProjectId
+      ? taskAssigneeOptions
+      : [];
+  const canCreateTask =
+    isProjectOwner ||
+    (!isLoadingTaskAssignees &&
+      !currentTaskAssigneeError &&
+      taskAssigneeProjectId === currentProjectId &&
+      taskAssigneeOptions.length > 0);
   const completionRate =
-    project && project.task_counts.total > 0
+    project?.task_counts && project.task_counts.total > 0
       ? Math.round(
           (project.task_counts.completed / project.task_counts.total) * 100,
         )
       : 0;
-  const activeSection = ["overview", "tasks", "team"].includes(
-    location.hash.slice(1),
-  )
+  const activeSection = (
+    isProjectOwner
+      ? ["overview", "tasks", "team"]
+      : ["overview", "tasks"]
+  ).includes(location.hash.slice(1))
     ? location.hash.slice(1)
     : "overview";
   const sectionTabClass = (section: string) =>
@@ -524,9 +633,11 @@ function ProjectDetail() {
                   </svg>
                 </div>
                 <div className="min-w-0">
-                  <p className="text-xs font-medium text-slate-500">
-                    Project #{project.id}
-                  </p>
+                  {isProjectOwner && (
+                    <p className="text-xs font-medium text-slate-500">
+                      Project #{project.id}
+                    </p>
+                  )}
                   <h1 className="mt-0.5 truncate text-2xl font-bold tracking-tight sm:text-3xl">
                     {project.name}
                   </h1>
@@ -566,6 +677,9 @@ function ProjectDetail() {
                   onClick={() => {
                     if (!isTaskFormOpen) {
                       navigate(`${location.pathname}#tasks`);
+                      if (!isProjectOwner) {
+                        setTaskAssigneeId("");
+                      }
                     }
                     setIsTaskFormOpen((isOpen) => !isOpen);
                     setActionError("");
@@ -577,10 +691,11 @@ function ProjectDetail() {
               </div>
             </header>
 
-            <section
-              aria-label="Project summary"
-              className="mb-4 grid overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm sm:grid-cols-2 xl:grid-cols-4"
-            >
+            {isProjectOwner && (
+              <section
+                aria-label="Project summary"
+                className="mb-4 grid overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm sm:grid-cols-2 xl:grid-cols-4"
+              >
               <div className="border-b border-slate-100 px-4 py-4 sm:border-r xl:border-b-0">
                 <p className="text-xs font-medium text-slate-500">
                   Created
@@ -600,8 +715,8 @@ function ProjectDetail() {
               <div className="border-b border-slate-100 px-4 py-4 sm:border-r sm:border-b-0">
                 <p className="text-xs font-medium text-slate-500">Team members</p>
                 <p className="mt-1 text-sm font-semibold text-slate-800">
-                  {project.members.length} member
-                  {project.members.length === 1 ? "" : "s"}
+                  {projectMembers.length} member
+                  {projectMembers.length === 1 ? "" : "s"}
                 </p>
               </div>
               <div className="px-4 py-4">
@@ -622,7 +737,8 @@ function ProjectDetail() {
                   />
                 </div>
               </div>
-            </section>
+              </section>
+            )}
 
             <nav
               aria-label="Project sections"
@@ -639,19 +755,23 @@ function ProjectDetail() {
                 to={`${location.pathname}#tasks`}
               >
                 Tasks
-                <span className="ml-2 rounded-full bg-violet-100 px-2 py-0.5 text-xs text-violet-700">
-                  {project.task_counts.total}
-                </span>
+                {isProjectOwner && (
+                  <span className="ml-2 rounded-full bg-violet-100 px-2 py-0.5 text-xs text-violet-700">
+                    {project.task_counts?.total ?? 0}
+                  </span>
+                )}
               </Link>
-              <Link
-                className={sectionTabClass("team")}
-                to={`${location.pathname}#team`}
-              >
-                Team
-                <span className="ml-2 rounded-full bg-violet-100 px-2 py-0.5 text-xs text-violet-700">
-                  {project.members.length}
-                </span>
-              </Link>
+              {isProjectOwner && (
+                <Link
+                  className={sectionTabClass("team")}
+                  to={`${location.pathname}#team`}
+                >
+                  Team
+                  <span className="ml-2 rounded-full bg-violet-100 px-2 py-0.5 text-xs text-violet-700">
+                    {project.members?.length ?? 0}
+                  </span>
+                </Link>
+              )}
             </nav>
 
             {isEditingProject && isProjectOwner && (
@@ -725,6 +845,20 @@ function ProjectDetail() {
                 {actionError}
               </p>
             )}
+            {currentTaskAssigneeError && (
+              <p
+                className="mb-5 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+                role="alert"
+              >
+                Could not load eligible project assignees:{" "}
+                {currentTaskAssigneeError}
+              </p>
+            )}
+            {isLoadingTaskAssignees && !isTaskFormOpen && (
+              <p className="mb-5 text-sm text-slate-500" role="status">
+                Loading eligible project assignees...
+              </p>
+            )}
 
             {activeSection === "tasks" && isTaskFormOpen && (
               <form
@@ -782,15 +916,27 @@ function ProjectDetail() {
                       value={taskAssigneeId}
                     >
                       <option value="">Unassigned</option>
-                      {project.members.map((member) => (
+                      {taskAssignees.map((member) => (
                         <option key={member.user_id} value={member.user_id}>
                           {member.name}
+                          {member.user_id === session.user.id ? " (You)" : ""}
                         </option>
                       ))}
                     </select>
                     <p className="mt-1 text-xs text-slate-500">
-                      Tasks need an assignee and description to be completed.
+                      Tasks need a title, assignee, and description to be completed.
                     </p>
+                    {isLoadingTaskAssignees && (
+                      <p className="mt-1 text-xs text-slate-500">
+                        Loading project members...
+                      </p>
+                    )}
+                    {currentTaskAssigneeError && (
+                      <p className="mt-1 text-xs text-rose-700" role="alert">
+                        Could not load project members:{" "}
+                        {currentTaskAssigneeError}
+                      </p>
+                    )}
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
@@ -833,7 +979,7 @@ function ProjectDetail() {
                 <div className="mt-4 flex justify-end">
                   <button
                     className="rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
-                    disabled={isSavingTask}
+                    disabled={isSavingTask || !canCreateTask}
                     type="submit"
                   >
                     {isSavingTask ? "Creating..." : "Create task"}
@@ -845,8 +991,12 @@ function ProjectDetail() {
             {activeSection === "overview" && (
               <>
               <section
-              className="mb-5 grid scroll-mt-6 items-start gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(280px,0.8fr)]"
-              id="overview"
+                className={`mb-5 scroll-mt-6 items-start gap-4 ${
+                  isProjectOwner
+                    ? "grid xl:grid-cols-[minmax(0,1.7fr)_minmax(280px,0.8fr)]"
+                    : ""
+                }`}
+                id="overview"
               >
               <div className="space-y-4">
                 <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
@@ -868,12 +1018,16 @@ function ProjectDetail() {
                   <p className="mt-3 text-sm leading-6 text-slate-600">
                     {project.description || "No description provided."}
                   </p>
-                  <p className="mt-3 text-xs text-slate-500">
-                    Project #{project.id} · Created{" "}
-                    {formatDate(project.created_at)}
-                  </p>
+                  {isProjectOwner && (
+                    <p className="mt-3 text-xs text-slate-500">
+                      Project #{project.id} · Created{" "}
+                      {formatDate(project.created_at)}
+                    </p>
+                  )}
                 </article>
 
+                {isProjectOwner && (
+                  <>
                 <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
                   <h2 className="flex items-center gap-2 font-semibold">
                     <svg
@@ -897,7 +1051,7 @@ function ProjectDetail() {
                         Project Owner
                       </dt>
                       <dd className="mt-1 truncate text-sm font-semibold text-slate-800">
-                        {project.members.find(
+                        {projectMembers.find(
                           (member) => member.user_id === project.owner_id,
                         )?.name ?? `User #${project.owner_id}`}
                         {project.owner_id === session.user.id && " (You)"}
@@ -908,7 +1062,7 @@ function ProjectDetail() {
                         Team Members
                       </dt>
                       <dd className="mt-1 text-sm font-semibold text-slate-800">
-                        {project.members.length}
+                        {projectMembers.length}
                       </dd>
                     </div>
                     <div>
@@ -916,7 +1070,7 @@ function ProjectDetail() {
                         Tasks
                       </dt>
                       <dd className="mt-1 text-sm font-semibold text-slate-800">
-                        {project.task_counts.total}
+                        {project.task_counts?.total ?? 0}
                       </dd>
                     </div>
                     <div>
@@ -950,25 +1104,28 @@ function ProjectDetail() {
                   <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-xs text-slate-600">
                     <span className="inline-flex items-center gap-2">
                       <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                      Completed ({project.task_counts.completed})
+                      Completed ({project.task_counts?.completed ?? 0})
                     </span>
                     <span className="inline-flex items-center gap-2">
                       <span className="h-2 w-2 rounded-full bg-blue-500" />
-                      In Progress ({project.task_counts.in_progress})
+                      In Progress ({project.task_counts?.in_progress ?? 0})
                     </span>
                     <span className="inline-flex items-center gap-2">
                       <span className="h-2 w-2 rounded-full bg-slate-300" />
-                      To Do ({project.task_counts.todo})
+                      To Do ({project.task_counts?.todo ?? 0})
                     </span>
                   </div>
                 </article>
+                  </>
+                )}
               </div>
 
+              {isProjectOwner && (
               <aside className="space-y-4">
                 <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                   <div className="flex items-center justify-between gap-3">
                     <h2 className="font-semibold">
-                      Members ({project.members.length})
+                      Members ({projectMembers.length})
                     </h2>
                     <Link
                       className="shrink-0 text-xs font-semibold text-indigo-600 hover:text-indigo-700"
@@ -977,13 +1134,13 @@ function ProjectDetail() {
                       View all &rarr;
                     </Link>
                   </div>
-                  {project.members.length === 0 ? (
+                  {projectMembers.length === 0 ? (
                     <p className="mt-4 text-sm text-slate-500">
                       No team members yet.
                     </p>
                   ) : (
                     <ul className="mt-4 flex flex-wrap gap-2">
-                      {project.members.slice(0, 6).map((member) => (
+                      {projectMembers.slice(0, 6).map((member) => (
                         <li key={member.user_id}>
                           <span
                             aria-label={member.name}
@@ -1000,9 +1157,9 @@ function ProjectDetail() {
                           </span>
                         </li>
                       ))}
-                      {project.members.length > 6 && (
+                      {projectMembers.length > 6 && (
                         <li className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-xs font-semibold text-slate-600">
-                          +{project.members.length - 6}
+                          +{projectMembers.length - 6}
                         </li>
                       )}
                     </ul>
@@ -1041,8 +1198,10 @@ function ProjectDetail() {
                   </ol>
                 </article>
               </aside>
+              )}
               </section>
 
+              {isProjectOwner && (
               <section className="mb-5 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
                 <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
                   <div>
@@ -1068,7 +1227,7 @@ function ProjectDetail() {
                       )
                       .slice(0, 3)
                       .map((task) => {
-                        const creator = project.members.find(
+                        const creator = projectMembers.find(
                           (member) => member.user_id === task.created_by,
                         );
                         return (
@@ -1110,6 +1269,7 @@ function ProjectDetail() {
                   </p>
                 )}
               </section>
+              )}
               </>
             )}
 
@@ -1121,15 +1281,19 @@ function ProjectDetail() {
                 <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
                   <div>
                     <h2 className="font-semibold">Tasks</h2>
-                    <p className="mt-1 text-sm text-slate-500">
-                      {project.task_counts.total} task
-                      {project.task_counts.total === 1 ? "" : "s"} in this
-                      project
-                    </p>
+                    {isProjectOwner && project.task_counts && (
+                      <p className="mt-1 text-sm text-slate-500">
+                        {project.task_counts.total} task
+                        {project.task_counts.total === 1 ? "" : "s"} in this
+                        project
+                      </p>
+                    )}
                   </div>
-                  <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600">
-                    {project.task_counts.completed} completed
-                  </span>
+                  {isProjectOwner && project.task_counts && (
+                    <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600">
+                      {project.task_counts.completed} completed
+                    </span>
+                  )}
                 </div>
 
                 {isLoading && !taskPage && (
@@ -1168,7 +1332,7 @@ function ProjectDetail() {
                               {task.priority} priority
                               {" · Assigned to "}
                               {task.assignee_id
-                                ? project.members.find(
+                                ? taskAssignees.find(
                                     (member) =>
                                       member.user_id === task.assignee_id,
                                   )?.name ?? "Project member"
@@ -1179,11 +1343,16 @@ function ProjectDetail() {
                             </p>
                           </div>
                           <div className="flex flex-wrap items-center gap-2 sm:flex-col sm:items-end">
-                            {isProjectOwner && (
+                            {(isProjectOwner || canEdit) && (
                               <select
                                 aria-label={`Assign ${task.title} to a member`}
                                 className="max-w-48 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 outline-none focus:ring-2 focus:ring-indigo-500"
-                                disabled={assigningTaskId === task.id}
+                                disabled={
+                                  assigningTaskId === task.id ||
+                                  (!isProjectOwner &&
+                                    (isLoadingTaskAssignees ||
+                                      Boolean(currentTaskAssigneeError)))
+                                }
                                 onChange={(event) =>
                                   void handleTaskAssigneeChange(
                                     task,
@@ -1193,7 +1362,7 @@ function ProjectDetail() {
                                 value={task.assignee_id?.toString() ?? ""}
                               >
                                 <option value="">Unassigned</option>
-                                {project.members.map((member) => (
+                                {taskAssignees.map((member) => (
                                   <option
                                     key={member.user_id}
                                     value={member.user_id}
@@ -1220,6 +1389,7 @@ function ProjectDetail() {
                                 <option value="In Progress">In Progress</option>
                                 <option
                                   disabled={
+                                    !task.title.trim() ||
                                     !task.assignee_id ||
                                     !task.description?.trim()
                                   }
@@ -1274,7 +1444,7 @@ function ProjectDetail() {
               </section>
             )}
 
-            {activeSection === "team" && (
+            {activeSection === "team" && isProjectOwner && (
               <section
                 className="scroll-mt-6 rounded-2xl border border-slate-200 bg-white shadow-sm"
                 id="team"
@@ -1283,8 +1453,8 @@ function ProjectDetail() {
                 <div className="border-b border-slate-100 px-5 py-4">
                   <h2 className="font-semibold">Members</h2>
                   <p className="mt-1 text-sm text-slate-500">
-                    {project.members.length} member
-                    {project.members.length === 1 ? "" : "s"} in this project
+                    {projectMembers.length} member
+                    {projectMembers.length === 1 ? "" : "s"} in this project
                   </p>
                 </div>
 
@@ -1295,19 +1465,19 @@ function ProjectDetail() {
                   >
                     <label
                       className="mb-2 block text-sm font-medium text-slate-700"
-                      htmlFor="member-email"
+                      htmlFor="member-name"
                     >
-                      Add an existing user by email
+                      Add an existing user by name
                     </label>
                     <div className="flex gap-2">
                       <input
                         className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
-                        id="member-email"
-                        onChange={(event) => setMemberEmail(event.target.value)}
-                        placeholder="name@example.com"
+                        id="member-name"
+                        onChange={(event) => setMemberName(event.target.value)}
+                        placeholder="Enter member name"
                         required
-                        type="email"
-                        value={memberEmail}
+                        type="text"
+                        value={memberName}
                       />
                       <button
                         className="rounded-lg bg-indigo-600 px-3 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
@@ -1321,7 +1491,7 @@ function ProjectDetail() {
                 )}
 
                 <ul className="divide-y divide-slate-100">
-                  {project.members.map((member) => (
+                  {projectMembers.map((member) => (
                     <li
                       className="flex items-center gap-3 px-5 py-4"
                       key={member.user_id}
@@ -1343,9 +1513,6 @@ function ProjectDetail() {
                               Owner
                             </span>
                           )}
-                        </p>
-                        <p className="truncate text-xs text-slate-500">
-                          {member.email}
                         </p>
                       </div>
                       {canManageMembers &&
@@ -1427,10 +1594,12 @@ function ProjectDetail() {
                         Assignee
                       </dt>
                       <dd className="mt-1 font-semibold">
-                        {project.members.find(
+                        {selectedTask.assignee_id
+                          ? projectMembers.find(
                           (member) =>
                             member.user_id === selectedTask.assignee_id,
-                        )?.name ?? "Unassigned"}
+                            )?.name ?? "Project member"
+                          : "Unassigned"}
                       </dd>
                     </div>
                     <div>

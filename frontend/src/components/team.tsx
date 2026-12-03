@@ -18,7 +18,6 @@ interface ProjectPage {
 interface ProjectMember {
   user_id: number;
   name: string;
-  email: string;
   joined_at: string;
 }
 
@@ -62,6 +61,7 @@ function formatDate(value: string) {
 function Team() {
   const { session, signOut } = useAuth();
   const accessToken = session?.access_token;
+  const userId = session?.user.id;
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState("");
   const [members, setMembers] = useState<ProjectMember[] | null>(null);
@@ -73,7 +73,7 @@ function Team() {
   const [membersError, setMembersError] = useState("");
 
   useEffect(() => {
-    if (!accessToken) {
+    if (!accessToken || userId === undefined) {
       return;
     }
 
@@ -88,9 +88,12 @@ function Team() {
           },
         );
         if (isCurrent) {
-          setProjects(response.data.data.items);
+          const ownedProjects = response.data.data.items.filter(
+            (project) => project.owner_id === userId,
+          );
+          setProjects(ownedProjects);
           setSelectedProjectId((current) =>
-            current || String(response.data.data.items[0]?.id ?? ""),
+            current || String(ownedProjects[0]?.id ?? ""),
           );
         }
       } catch (requestError: unknown) {
@@ -108,7 +111,7 @@ function Team() {
     return () => {
       isCurrent = false;
     };
-  }, [accessToken, projectsReload]);
+  }, [accessToken, projectsReload, userId]);
 
   useEffect(() => {
     if (!accessToken || !selectedProjectId) {
@@ -184,7 +187,7 @@ function Team() {
               Team
             </h1>
             <p className="mt-1 text-sm text-slate-500">
-              View the members of your projects.
+              Manage members of projects you own.
             </p>
           </div>
           <div className="flex items-center gap-3">
@@ -227,9 +230,9 @@ function Team() {
 
         {!isProjectsLoading && !projectsError && projects.length === 0 && (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center">
-            <h2 className="font-semibold">No projects yet</h2>
+            <h2 className="font-semibold">No projects to manage</h2>
             <p className="mt-2 text-sm text-slate-500">
-              Create or join a project to see its team members here.
+              You can view the overview and tasks of projects you have joined.
             </p>
             <Link
               className="mt-5 inline-flex rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700"
@@ -301,9 +304,6 @@ function Team() {
                             Owner
                           </span>
                         )}
-                      </p>
-                      <p className="truncate text-sm text-slate-500">
-                        {member.email}
                       </p>
                     </div>
                     <p className="hidden text-xs text-slate-400 sm:block">

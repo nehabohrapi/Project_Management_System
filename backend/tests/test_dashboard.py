@@ -72,5 +72,6 @@ def test_dashboard_returns_member_project_and_task_overview(dashboard_api):
         "completed": 1,
     }
     assert [task["id"] for task in data["recent_tasks"]] == [23]
+    assert [task["id"] for task in data["assigned_tasks"]] == [23]
     assert db.execute.called
-    assert db.scalars.called
+    assert db.scalars.call_count == 2

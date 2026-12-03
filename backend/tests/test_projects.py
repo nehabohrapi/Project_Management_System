@@ -127,13 +127,50 @@ def test_create_project_adds_owner_and_lists_only_member_projects(project_api):
         headers=_headers(project_api["member_token"]),
     )
     assert detail.status_code == 200
-    assert detail.json()["data"]["task_counts"] == {
+    assert detail.json()["data"]["name"] == project["name"]
+    assert detail.json()["data"]["members"] is None
+    assert detail.json()["data"]["task_counts"] is None
+
+    assignees = client.get(
+        f"/api/projects/{project['id']}/assignees",
+        headers=_headers(project_api["member_token"]),
+    )
+    assert assignees.status_code == 200
+    assignee_data = assignees.json()["data"]
+    assert {item["user_id"] for item in assignee_data} == {
+        project_api["owner_id"],
+        project_api["member_id"],
+    }
+    assert all("email" not in item for item in assignee_data)
+
+    denied_assignees = client.get(
+        f"/api/projects/{project['id']}/assignees",
+        headers=_headers(project_api["outsider_token"]),
+    )
+    assert denied_assignees.status_code == 403
+
+    member_tasks = client.get(
+        f"/api/projects/{project['id']}/tasks",
+        headers=_headers(project_api["member_token"]),
+    )
+    assert member_tasks.status_code == 200
+
+    owner_detail = client.get(
+        f"/api/projects/{project['id']}",
+        headers=_headers(project_api["owner_token"]),
+    )
+    assert owner_detail.status_code == 200
+    assert all(
+        "email" not in member
+        for member in owner_detail.json()["data"]["members"]
+    )
+    assert owner_detail.json()["data"]["task_counts"] == {
         "total": 0,
         "todo": 0,
         "in_progress": 0,
         "completed": 0,
     }
-    assert len(detail.json()["data"]["members"]) == 2
+    assert len(owner_detail.json()["data"]["members"]) == 2
 
 
 def test_project_read_update_delete_obey_project_policies(project_api):
@@ -187,7 +224,7 @@ def test_member_management_blocks_owner_removal_and_unassigns_tasks(project_api)
     added = client.post(
         f"/api/projects/{project_id}/members",
         headers=_headers(project_api["owner_token"]),
-        json={"email": " MEMBER@example.com "},
+        json={"name": " member "},
     )
     assert added.status_code == 201
     assert added.json()["data"]["user_id"] == project_api["member_id"]
@@ -202,6 +239,11 @@ def test_member_management_blocks_owner_removal_and_unassigns_tasks(project_api)
     members = client.get(
         f"/api/projects/{project_id}/members",
         headers=_headers(project_api["member_token"]),
+    )
+    assert members.status_code == 403
+    members = client.get(
+        f"/api/projects/{project_id}/members",
+        headers=_headers(project_api["owner_token"]),
     )
     assert members.status_code == 200
     assert len(members.json()["data"]) == 2
@@ -260,6 +302,6 @@ def test_member_management_is_owner_only_and_project_ids_are_validated(project_a
     invalid_member_request = client.post(
         f"/api/projects/{project['id']}/members",
         headers=_headers(project_api["owner_token"]),
-        json={"user_id": project_api["member_id"], "email": "member@example.com"},
+        json={"user_id": project_api["member_id"], "name": "Member"},
     )
     assert invalid_member_request.status_code == 422

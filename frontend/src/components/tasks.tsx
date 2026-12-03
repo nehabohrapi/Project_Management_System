@@ -1,6 +1,12 @@
 import axios from "axios";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { Link, Navigate } from "react-router-dom";
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { api, type ApiResponse } from "../lib/api";
 import { useAuth } from "../lib/auth-state";
 import WorkspaceSidebar from "./workspace-sidebar";
@@ -35,6 +41,11 @@ interface TaskPage {
 
 interface ProjectOption {
   id: number;
+  name: string;
+}
+
+interface TaskAssigneeOption {
+  user_id: number;
   name: string;
 }
 
@@ -101,6 +112,34 @@ function formatDueDate(value: string | null) {
     day: "numeric",
     year: "numeric",
   });
+}
+
+function HighlightedText({
+  text,
+  query,
+}: {
+  text: string;
+  query: string;
+}): ReactNode {
+  const normalizedQuery = query.trim();
+  if (!normalizedQuery) {
+    return text;
+  }
+
+  const escapedQuery = normalizedQuery.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const matchingText = normalizedQuery.toLocaleLowerCase();
+  return text.split(new RegExp(`(${escapedQuery})`, "gi")).map((part, index) =>
+    part.toLocaleLowerCase() === matchingText ? (
+      <mark
+        className="rounded-sm bg-amber-200 px-0.5 text-slate-900"
+        key={`${index}-${part}`}
+      >
+        {part}
+      </mark>
+    ) : (
+      part
+    ),
+  );
 }
 
 function TaskStat({
@@ -170,6 +209,7 @@ function TaskStat({
 
 function Tasks() {
   const { session, signOut } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const accessToken = session?.access_token;
   const [tasks, setTasks] = useState<Task[]>([]);
   const [projects, setProjects] = useState<ProjectOption[]>([]);
@@ -179,7 +219,10 @@ function Tasks() {
     inProgress: 0,
     completed: 0,
   });
+  const assignmentFilter =
+    searchParams.get("assigned") === "me" ? "mine" : "all";
   const [activeStatus, setActiveStatus] = useState<StatusFilter>("All");
+  const [searchTerm, setSearchTerm] = useState("");
   const [priorityFilter, setPriorityFilter] = useState<TaskPriority | "All">(
     "All",
   );
@@ -190,6 +233,13 @@ function Tasks() {
   const [reload, setReload] = useState(0);
   const [isCreateFormOpen, setIsCreateFormOpen] = useState(false);
   const [projectId, setProjectId] = useState("");
+  const [assigneeProjectId, setAssigneeProjectId] = useState("");
+  const [assigneeOptions, setAssigneeOptions] = useState<
+    TaskAssigneeOption[]
+  >([]);
+  const [isLoadingAssignees, setIsLoadingAssignees] = useState(false);
+  const [assigneeLoadError, setAssigneeLoadError] = useState("");
+  const [assigneeId, setAssigneeId] = useState("");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [priority, setPriority] = useState<TaskPriority>("Medium");
@@ -295,13 +345,66 @@ function Tasks() {
     };
   }, [accessToken]);
 
+  useEffect(() => {
+    if (!accessToken || !projectId || !isCreateFormOpen) {
+      return;
+    }
+
+    let isCurrent = true;
+
+    const loadAssigneeOptions = async () => {
+      try {
+        const response = await api.get<ApiResponse<TaskAssigneeOption[]>>(
+          `/api/projects/${projectId}/assignees`,
+          {
+            headers: { Authorization: `Bearer ${accessToken}` },
+          },
+        );
+        if (isCurrent) {
+          setAssigneeOptions(response.data.data);
+          setAssigneeProjectId(projectId);
+        }
+      } catch (requestError: unknown) {
+        if (isCurrent) {
+          setAssigneeLoadError(getErrorMessage(requestError));
+        }
+      } finally {
+        if (isCurrent) {
+          setIsLoadingAssignees(false);
+        }
+      }
+    };
+
+    void loadAssigneeOptions();
+    return () => {
+      isCurrent = false;
+    };
+  }, [accessToken, isCreateFormOpen, projectId]);
+
   const filteredTasks = useMemo(() => {
+    const normalizedSearch = searchTerm.trim().toLocaleLowerCase();
     const filtered = tasks.filter(
       (task) =>
+        (assignmentFilter === "all" ||
+          task.assignee_id === session?.user.id) &&
         (activeStatus === "All" || task.status === activeStatus) &&
-        (priorityFilter === "All" || task.priority === priorityFilter),
+        (priorityFilter === "All" || task.priority === priorityFilter) &&
+        (!normalizedSearch ||
+          task.title.toLocaleLowerCase().includes(normalizedSearch) ||
+          task.description?.toLocaleLowerCase().includes(normalizedSearch)),
     );
     return filtered.sort((first, second) => {
+      if (normalizedSearch) {
+        const firstTitleMatch = first.title
+          .toLocaleLowerCase()
+          .includes(normalizedSearch);
+        const secondTitleMatch = second.title
+          .toLocaleLowerCase()
+          .includes(normalizedSearch);
+        if (firstTitleMatch !== secondTitleMatch) {
+          return firstTitleMatch ? -1 : 1;
+        }
+      }
       if (sortBy === "created_at") {
         return (
           new Date(second.created_at).getTime() -
@@ -316,7 +419,15 @@ function Tasks() {
       }
       return first.due_date.localeCompare(second.due_date);
     });
-  }, [activeStatus, priorityFilter, sortBy, tasks]);
+  }, [
+    activeStatus,
+    assignmentFilter,
+    priorityFilter,
+    searchTerm,
+    session?.user,
+    sortBy,
+    tasks,
+  ]);
 
   if (!session) {
     return <Navigate replace to="/login" />;
@@ -324,13 +435,29 @@ function Tasks() {
 
   const openCreateForm = () => {
     setCreateError("");
+    setAssigneeProjectId("");
+    setAssigneeOptions([]);
+    setAssigneeLoadError("");
+    setIsLoadingAssignees(Boolean(projectId));
+    setAssigneeId("");
     setIsCreateFormOpen(true);
+  };
+
+  const updateAssignmentFilter = (filter: "all" | "mine") => {
+    const nextParams = new URLSearchParams(searchParams);
+    if (filter === "mine") {
+      nextParams.set("assigned", "me");
+    } else {
+      nextParams.delete("assigned");
+    }
+    setSearchParams(nextParams, { replace: true });
   };
 
   const closeCreateForm = () => {
     if (!isSaving) {
       setIsCreateFormOpen(false);
       setCreateError("");
+      setIsLoadingAssignees(false);
     }
   };
 
@@ -349,6 +476,7 @@ function Tasks() {
         {
           title: title.trim(),
           description: description.trim() || null,
+          assignee_id: assigneeId ? Number(assigneeId) : null,
           priority,
           due_date: dueDate || null,
         },
@@ -356,6 +484,7 @@ function Tasks() {
       );
       setTitle("");
       setDescription("");
+      setAssigneeId("");
       setPriority("Medium");
       setDueDate("");
       setIsCreateFormOpen(false);
@@ -370,7 +499,14 @@ function Tasks() {
   };
 
   const displayedStatuses =
-    activeStatus === "All" ? taskStatuses : [activeStatus];
+    activeStatus === "All" ? [...taskStatuses] : [activeStatus];
+  if (searchTerm.trim() && activeStatus === "All") {
+    displayedStatuses.sort(
+      (first, second) =>
+        filteredTasks.findIndex((task) => task.status === first) -
+        filteredTasks.findIndex((task) => task.status === second),
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 md:flex">
@@ -425,28 +561,79 @@ function Tasks() {
           </section>
 
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <div
-              aria-label="Filter tasks by status"
-              className="flex flex-wrap gap-2"
-              role="group"
-            >
-              {(["All", ...taskStatuses] as StatusFilter[]).map((status) => (
+            <div className="flex flex-wrap gap-2">
+              <div
+                aria-label="Filter tasks by assignment"
+                className="flex flex-wrap gap-2"
+                role="group"
+              >
                 <button
-                  aria-pressed={activeStatus === status}
+                  aria-label="Show only tasks assigned to me"
+                  aria-pressed={assignmentFilter === "mine"}
                   className={`rounded-full border px-4 py-2 text-sm font-medium transition ${
-                    activeStatus === status
+                    assignmentFilter === "mine"
                       ? "border-indigo-600 bg-indigo-600 text-white"
                       : "border-slate-200 bg-white text-slate-700 hover:border-indigo-200 hover:text-indigo-700"
                   }`}
-                  key={status}
-                  onClick={() => setActiveStatus(status)}
+                  onClick={() =>
+                    updateAssignmentFilter(
+                      assignmentFilter === "mine" ? "all" : "mine",
+                    )
+                  }
                   type="button"
                 >
-                  {status === "All" ? "All" : statusLabels[status]}
+                  Assigned to me
                 </button>
-              ))}
+              </div>
+              <div
+                aria-label="Filter tasks by status"
+                className="flex flex-wrap gap-2"
+                role="group"
+              >
+                {(["All", ...taskStatuses] as StatusFilter[]).map((status) => (
+                  <button
+                    aria-pressed={activeStatus === status}
+                    className={`rounded-full border px-4 py-2 text-sm font-medium transition ${
+                      activeStatus === status
+                        ? "border-indigo-600 bg-indigo-600 text-white"
+                        : "border-slate-200 bg-white text-slate-700 hover:border-indigo-200 hover:text-indigo-700"
+                    }`}
+                    key={status}
+                    onClick={() => setActiveStatus(status)}
+                    type="button"
+                  >
+                    {status === "All" ? "All" : statusLabels[status]}
+                  </button>
+                ))}
+              </div>
             </div>
             <div className="flex items-center gap-2">
+              <label className="sr-only" htmlFor="task-search">
+                Search tasks by title or description
+              </label>
+              <div className="relative">
+                <svg
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth="1.8"
+                  viewBox="0 0 24 24"
+                >
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="m16 16 4 4" />
+                </svg>
+                <input
+                  className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm text-slate-700 outline-none placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 sm:w-56"
+                  id="task-search"
+                  onChange={(event) => setSearchTerm(event.target.value)}
+                  placeholder="Search tasks..."
+                  type="search"
+                  value={searchTerm}
+                />
+              </div>
               <label className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">
                 <span className="whitespace-nowrap">Sort by:</span>
                 <select
@@ -513,9 +700,15 @@ function Tasks() {
             <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
               <h2 className="font-semibold text-slate-800">No tasks found</h2>
               <p className="mt-2 text-sm text-slate-500">
-                {tasks.length === 0
+                {assignmentFilter === "mine"
+                  ? searchTerm.trim()
+                    ? "No assigned tasks match your search and filters."
+                    : "No tasks are currently assigned to you."
+                  : tasks.length === 0
                   ? "Create a task to get your projects moving."
-                  : "Try changing the status or priority filters."}
+                  : searchTerm.trim()
+                    ? "No tasks match your search."
+                    : "Try changing the status or priority filters."}
               </p>
             </div>
           )}
@@ -530,7 +723,7 @@ function Tasks() {
                   return null;
                 }
                 const shownTasks =
-                  activeStatus === "All"
+                  activeStatus === "All" && assignmentFilter === "all"
                     ? groupTasks.slice(0, 3)
                     : groupTasks;
 
@@ -611,8 +804,22 @@ function Tasks() {
                                   }`}
                                   to={`/tasks/${task.id}`}
                                 >
-                                  {task.title}
+                                  <HighlightedText
+                                    query={searchTerm}
+                                    text={task.title}
+                                  />
                                 </Link>
+                                {searchTerm.trim() &&
+                                  task.description
+                                    ?.toLocaleLowerCase()
+                                    .includes(searchTerm.trim().toLocaleLowerCase()) && (
+                                    <p className="mt-1 truncate text-xs text-slate-500">
+                                      <HighlightedText
+                                        query={searchTerm}
+                                        text={task.description}
+                                      />
+                                    </p>
+                                  )}
                               </td>
                               <td className="px-3 py-3">
                                 <Link
@@ -659,21 +866,29 @@ function Tasks() {
                                 <span
                                   aria-label={
                                     task.assignee_id
-                                      ? `Assigned to member ${task.assignee_id}`
+                                      ? task.assignee_id === session.user.id
+                                        ? "Assigned to you"
+                                        : `Assigned to member ${task.assignee_id}`
                                       : "Unassigned"
                                   }
-                                  className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold ${
+                                  className={`flex h-7 min-w-7 items-center justify-center rounded-full px-2 text-xs font-semibold ${
                                     task.assignee_id
                                       ? "bg-violet-100 text-violet-700"
                                       : "text-slate-500"
                                   }`}
                                   title={
                                     task.assignee_id
-                                      ? `Member #${task.assignee_id}`
+                                      ? task.assignee_id === session.user.id
+                                        ? "Assigned to you"
+                                        : `Member #${task.assignee_id}`
                                       : "Unassigned"
                                   }
                                 >
-                                  {task.assignee_id ? "U" : "—"}
+                                  {task.assignee_id === session.user.id
+                                    ? "You"
+                                    : task.assignee_id
+                                      ? "U"
+                                      : "—"}
                                 </span>
                               </td>
                               <td className="px-3 py-3 text-right">
@@ -757,7 +972,14 @@ function Tasks() {
                 Project
                 <select
                   className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
-                  onChange={(event) => setProjectId(event.target.value)}
+                  onChange={(event) => {
+                    setProjectId(event.target.value);
+                    setAssigneeProjectId("");
+                    setAssigneeOptions([]);
+                    setIsLoadingAssignees(Boolean(event.target.value));
+                    setAssigneeLoadError("");
+                    setAssigneeId("");
+                  }}
                   required
                   value={projectId}
                 >
@@ -787,6 +1009,44 @@ function Tasks() {
                   rows={3}
                   value={description}
                 />
+              </label>
+              <label className="block text-sm font-medium text-slate-700">
+                Assignee
+                <select
+                  className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                  disabled={
+                    isLoadingAssignees ||
+                    Boolean(assigneeLoadError) ||
+                    assigneeProjectId !== projectId
+                  }
+                  onChange={(event) => setAssigneeId(event.target.value)}
+                  value={assigneeId}
+                >
+                  <option value="">Unassigned</option>
+                  {assigneeProjectId === projectId &&
+                    assigneeOptions.map((assignee) => (
+                      <option key={assignee.user_id} value={assignee.user_id}>
+                        {assignee.name}
+                        {assignee.user_id === session.user.id ? " (You)" : ""}
+                      </option>
+                    ))}
+                </select>
+                <span className="mt-1 block text-xs font-normal text-slate-500">
+                  Tasks need a title, assignee, and description to be completed.
+                </span>
+                {(isLoadingAssignees ||
+                  (Boolean(projectId) &&
+                    assigneeProjectId !== projectId &&
+                    !assigneeLoadError)) && (
+                  <span className="mt-1 block text-xs font-normal text-slate-500">
+                    Loading project members...
+                  </span>
+                )}
+                {assigneeLoadError && (
+                  <span className="mt-1 block text-xs font-normal text-rose-700">
+                    Could not load project members: {assigneeLoadError}
+                  </span>
+                )}
               </label>
               <div className="grid gap-4 sm:grid-cols-2">
                 <label className="block text-sm font-medium text-slate-700">
@@ -824,7 +1084,13 @@ function Tasks() {
                 </button>
                 <button
                   className="rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
-                  disabled={isSaving || projects.length === 0}
+                  disabled={
+                    isSaving ||
+                    projects.length === 0 ||
+                    isLoadingAssignees ||
+                    Boolean(assigneeLoadError) ||
+                    assigneeProjectId !== projectId
+                  }
                   type="submit"
                 >
                   {isSaving ? "Creating..." : "Create task"}

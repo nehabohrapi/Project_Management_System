@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class ProjectCreate(BaseModel):
@@ -19,17 +19,17 @@ class ProjectUpdate(ProjectCreate):
 
 class ProjectMemberAdd(BaseModel):
     user_id: int | None = Field(default=None, gt=0)
-    email: EmailStr | None = None
+    name: str | None = Field(default=None, min_length=1, max_length=100)
 
-    @field_validator("email", mode="before")
+    @field_validator("name", mode="before")
     @classmethod
-    def normalize_email(cls, value: object) -> object:
-        return value.strip().lower() if isinstance(value, str) else value
+    def normalize_name(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
 
     @model_validator(mode="after")
     def require_one_user_identifier(self) -> "ProjectMemberAdd":
-        if (self.user_id is None) == (self.email is None):
-            raise ValueError("Provide exactly one of user_id or email")
+        if (self.user_id is None) == (self.name is None):
+            raise ValueError("Provide exactly one of user_id or name")
         return self
 
 
@@ -59,10 +59,14 @@ class ProjectTaskCounts(BaseModel):
 class ProjectMemberRead(BaseModel):
     user_id: int
     name: str
-    email: EmailStr
     joined_at: datetime
 
 
+class ProjectAssigneeOption(BaseModel):
+    user_id: int
+    name: str
+
+
 class ProjectDetail(ProjectRead):
-    members: list[ProjectMemberRead]
-    task_counts: ProjectTaskCounts
+    members: list[ProjectMemberRead] | None = None
+    task_counts: ProjectTaskCounts | None = None

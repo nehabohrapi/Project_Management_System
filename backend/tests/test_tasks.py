@@ -221,6 +221,67 @@ def test_project_owner_can_reassign_member_created_task(task_api):
     assert unrelated_edit.status_code == 403
 
 
+def test_project_member_can_create_task_assigned_to_another_member(task_api):
+    client = task_api["client"]
+    project = _create_project(client, task_api["owner_token"])
+    _add_member(
+        client,
+        task_api["owner_token"],
+        project["id"],
+        task_api["member_id"],
+    )
+
+    task = _create_task(
+        client,
+        task_api["member_token"],
+        project["id"],
+        title="Review project plan",
+        assignee_id=task_api["owner_id"],
+    )
+    assert task["created_by"] == task_api["member_id"]
+    assert task["assignee_id"] == task_api["owner_id"]
+
+    assigned_user_tasks = client.get(
+        f"/api/tasks?project_id={project['id']}",
+        headers=_headers(task_api["owner_token"]),
+    )
+    assert assigned_user_tasks.status_code == 200
+    assert task["id"] in {
+        item["id"] for item in assigned_user_tasks.json()["data"]["items"]
+    }
+
+    member_created_task = _create_task(
+        client,
+        task_api["member_token"],
+        project["id"],
+        title="Assign existing task to owner",
+    )
+    reassigned = client.patch(
+        f"/api/tasks/{member_created_task['id']}",
+        headers=_headers(task_api["member_token"]),
+        json={"assignee_id": task_api["owner_id"]},
+    )
+    assert reassigned.status_code == 200
+    assert reassigned.json()["data"]["assignee_id"] == task_api["owner_id"]
+
+    assigned_dashboard = client.get(
+        "/api/dashboard",
+        headers=_headers(task_api["owner_token"]),
+    )
+    assert assigned_dashboard.status_code == 200
+    assert task["id"] in {
+        item["id"]
+        for item in assigned_dashboard.json()["data"]["assigned_tasks"]
+    }
+
+    invalid_assignee = client.post(
+        f"/api/projects/{project['id']}/tasks",
+        headers=_headers(task_api["member_token"]),
+        json={"title": "Invalid assignment", "assignee_id": task_api["outsider_id"]},
+    )
+    assert invalid_assignee.status_code == 422
+
+
 def test_task_completion_requires_assignee_title_and_description(task_api):
     client = task_api["client"]
     project = _create_project(client, task_api["owner_token"])

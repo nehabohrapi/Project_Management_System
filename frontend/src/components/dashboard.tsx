@@ -32,6 +32,7 @@ interface DashboardData {
     completed: number;
   };
   recent_tasks: DashboardTask[];
+  assigned_tasks: DashboardTask[];
 }
 
 interface ApiError {
@@ -237,6 +238,63 @@ function Dashboard() {
                   Tasks finished
                 </p>
               </article>
+            </section>
+
+            <section
+              aria-labelledby="assigned-tasks-heading"
+              className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+              id="assigned-tasks"
+            >
+              <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4 sm:px-6">
+                <div>
+                  <h2
+                    className="font-semibold"
+                    id="assigned-tasks-heading"
+                  >
+                    Assigned to you
+                  </h2>
+                  <p className="mt-1 text-sm text-slate-500">
+                    Tasks assigned directly to your account
+                  </p>
+                </div>
+                <Link
+                  className="text-sm font-medium text-indigo-600 hover:text-indigo-700"
+                  to="/tasks?assigned=me"
+                >
+                  View all assigned tasks
+                </Link>
+              </header>
+              {data.assigned_tasks.length === 0 ? (
+                <p className="px-6 py-8 text-center text-sm text-slate-500">
+                  No tasks are currently assigned to you.
+                </p>
+              ) : (
+                <ul className="divide-y divide-slate-100">
+                  {data.assigned_tasks.map((task) => (
+                    <li
+                      className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-6"
+                      key={task.id}
+                    >
+                      <div>
+                        <Link
+                          className="font-medium text-indigo-700 hover:underline"
+                          to={`/tasks/${task.id}`}
+                        >
+                          {task.title}
+                        </Link>
+                        <p className="mt-1 text-xs text-slate-500">
+                          Project #{task.project_id}
+                        </p>
+                      </div>
+                      <span
+                        className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${statusStyles[task.status]}`}
+                      >
+                        {task.status}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </section>
 
             <section className="grid gap-6 xl:grid-cols-[minmax(0,1.7fr)_minmax(280px,0.8fr)]">
