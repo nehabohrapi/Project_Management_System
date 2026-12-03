@@ -110,6 +110,16 @@ def test_task_policies_enforce_project_membership_and_editor_rules(
         authorize(Policy.TASK_UPDATE, member, task, db)
     assert unrelated_member_update.value.status_code == 403
 
+    with pytest.raises(HTTPException) as unrelated_member_assignment:
+        authorize(
+            Policy.TASK_UPDATE,
+            member,
+            task,
+            db,
+            changes={"assignee_id": assignee.id},
+        )
+    assert unrelated_member_assignment.value.status_code == 403
+
     with pytest.raises(HTTPException) as nonmember_task_view:
         authorize(Policy.TASK_VIEW, outsider, task, db)
     assert nonmember_task_view.value.status_code == 403
@@ -128,6 +138,42 @@ def test_task_policies_enforce_project_membership_and_editor_rules(
             changes={"assignee_id": outsider.id},
         )
     assert invalid_update_assignee.value.status_code == 422
+
+
+def test_project_owner_can_assign_tasks_without_task_editor_rights(
+    authorization_context,
+):
+    db, owner, assignee, member, outsider, _, task = authorization_context
+    task.created_by = member.id
+    db.flush()
+
+    authorize(
+        Policy.TASK_UPDATE,
+        owner,
+        task,
+        db,
+        changes={"assignee_id": member.id},
+    )
+
+    with pytest.raises(HTTPException) as owner_edit:
+        authorize(
+            Policy.TASK_UPDATE,
+            owner,
+            task,
+            db,
+            changes={"title": "Owner cannot edit another member's task"},
+        )
+    assert owner_edit.value.status_code == 403
+
+    with pytest.raises(HTTPException) as outsider_assignment:
+        authorize(
+            Policy.TASK_UPDATE,
+            owner,
+            task,
+            db,
+            changes={"assignee_id": outsider.id},
+        )
+    assert outsider_assignment.value.status_code == 422
 
 
 def test_task_completion_requires_assignee_and_nonblank_description(

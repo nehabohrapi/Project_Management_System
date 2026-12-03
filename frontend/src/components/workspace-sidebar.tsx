@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 
 interface WorkspaceSidebarProps {
-  activeItem: "dashboard" | "projects";
+  activeItem: "dashboard" | "projects" | "tasks" | "team";
   user: {
     name: string;
     email: string;
@@ -9,7 +9,11 @@ interface WorkspaceSidebarProps {
   onSignOut: () => void;
 }
 
-function SidebarIcon({ kind }: { kind: "overview" | "projects" | "tasks" }) {
+function SidebarIcon({
+  kind,
+}: {
+  kind: "overview" | "projects" | "team" | "tasks";
+}) {
   return (
     <svg
       aria-hidden="true"
@@ -31,6 +35,14 @@ function SidebarIcon({ kind }: { kind: "overview" | "projects" | "tasks" }) {
       )}
       {kind === "projects" && (
         <path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h5l2 2h8A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" />
+      )}
+      {kind === "team" && (
+        <>
+          <circle cx="9" cy="8" r="3" />
+          <path d="M3.5 20a5.5 5.5 0 0 1 11 0" />
+          <path d="M16 5.5a3 3 0 0 1 0 5.8" />
+          <path d="M18 14a5 5 0 0 1 2.5 4.3" />
+        </>
       )}
       {kind === "tasks" && (
         <>
@@ -112,8 +124,17 @@ function WorkspaceSidebar({
           Projects
         </Link>
         <Link
-          className={getLinkClass(false)}
-          to="/dashboard#recent-tasks"
+          aria-current={activeItem === "team" ? "page" : undefined}
+          className={getLinkClass(activeItem === "team")}
+          to="/team"
+        >
+          <SidebarIcon kind="team" />
+          Team
+        </Link>
+        <Link
+          aria-current={activeItem === "tasks" ? "page" : undefined}
+          className={getLinkClass(activeItem === "tasks")}
+          to="/tasks"
         >
           <SidebarIcon kind="tasks" />
           Tasks

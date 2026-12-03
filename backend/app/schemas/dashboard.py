@@ -16,3 +16,4 @@ class DashboardData(BaseModel):
     project_count: int
     task_summary: DashboardTaskSummary
     recent_tasks: list[TaskRead]
+    assigned_tasks: list[TaskRead]

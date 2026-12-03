@@ -1,7 +1,8 @@
 import axios from "axios";
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api, type ApiResponse } from "../lib/api";
+import { useAuth, type AuthSession } from "../lib/auth-state";
 
 type RegisteredUser = {
   id: number;
@@ -15,18 +16,24 @@ type ApiError = {
 };
 
 function Register() {
+  const { signIn } = useAuth();
+  const navigate = useNavigate();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError("");
-    setNotice("");
+
+    const trimmedName = name.trim();
+    if (!trimmedName || trimmedName.length > 100) {
+      setError("Enter a name between 1 and 100 characters.");
+      return;
+    }
 
     if (password !== confirmPassword) {
       setError("Passwords do not match.");
@@ -36,13 +43,21 @@ function Register() {
     setIsSubmitting(true);
 
     try {
-      const response = await api.post<ApiResponse<RegisteredUser>>(
+      const normalizedEmail = email.trim();
+      await api.post<ApiResponse<RegisteredUser>>(
         "/api/auth/register",
-        { name, email, password },
+        { name: trimmedName, email: normalizedEmail, password },
       );
-      setNotice(`${response.data.message}. You can now log in.`);
+
+      const loginResponse = await api.post<ApiResponse<AuthSession>>(
+        "/api/auth/login",
+        { email: normalizedEmail, password },
+      );
+
+      signIn(loginResponse.data.data);
       setPassword("");
       setConfirmPassword("");
+      navigate("/dashboard");
     } catch (requestError: unknown) {
       if (axios.isAxiosError<ApiError>(requestError)) {
         setError(
@@ -80,7 +95,10 @@ function Register() {
               id="register-name"
               onChange={(event) => setName(event.target.value)}
               placeholder="Enter your full name"
+              maxLength={100}
+              pattern="\\s*\\p{L}[\\p{L}\\p{M}]*(?:[- '’][\\p{L}\\p{M}]+)*\\s*"
               required
+              title="Use letters, spaces, apostrophes, or hyphens."
               value={name}
             />
           </div>
@@ -95,6 +113,7 @@ function Register() {
               id="register-email"
               onChange={(event) => setEmail(event.target.value)}
               placeholder="Enter your email"
+              maxLength={254}
               required
               type="email"
               value={email}
@@ -134,6 +153,7 @@ function Register() {
               id="register-confirm-password"
               onChange={(event) => setConfirmPassword(event.target.value)}
               placeholder="Re-enter your password"
+              minLength={8}
               required
               type="password"
               value={confirmPassword}
@@ -145,12 +165,6 @@ function Register() {
               {error}
             </p>
           )}
-          {notice && (
-            <p className="text-sm text-blue-700" role="status">
-              {notice}
-            </p>
-          )}
-
           <button
             className="w-full rounded-lg bg-blue-600 py-3 font-semibold text-white transition hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
             disabled={isSubmitting}

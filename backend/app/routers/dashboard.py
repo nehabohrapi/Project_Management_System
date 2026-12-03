@@ -42,6 +42,17 @@ def get_dashboard(
         .limit(5)
     ).all()
 
+    assigned_tasks = db.scalars(
+        select(Task)
+        .join(ProjectMember, ProjectMember.project_id == Task.project_id)
+        .where(
+            ProjectMember.user_id == current_user.id,
+            Task.assignee_id == current_user.id,
+        )
+        .order_by(Task.updated_at.desc(), Task.id.desc())
+        .limit(5)
+    ).all()
+
     return ApiResponse(
         message="Dashboard fetched",
         data=DashboardData(
@@ -54,5 +65,8 @@ def get_dashboard(
                 completed=counts[4],
             ),
             recent_tasks=[TaskRead.model_validate(task) for task in recent_tasks],
+            assigned_tasks=[
+                TaskRead.model_validate(task) for task in assigned_tasks
+            ],
         ),
     )

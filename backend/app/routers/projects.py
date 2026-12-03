@@ -12,6 +12,7 @@ from app.database.connection import get_db
 from app.models import Project, ProjectMember, Task, TaskStatus, User
 from app.schemas.common import ApiResponse, PaginatedData, Pagination
 from app.schemas.project import (
+    ProjectAssigneeOption,
     ProjectCreate,
     ProjectDetail,
     ProjectListItem,
@@ -133,6 +134,14 @@ def get_project(
     project = _get_project_or_404(db, project_id)
     authorize(Policy.PROJECT_VIEW, current_user, project, db)
 
+    if current_user.id != project.owner_id:
+        return ApiResponse(
+            message="Project fetched",
+            data=ProjectDetail(
+                **ProjectRead.model_validate(project).model_dump(),
+            ),
+        )
+
     members = db.execute(
         select(ProjectMember, User)
         .join(User, User.id == ProjectMember.user_id)
@@ -143,7 +152,6 @@ def get_project(
         ProjectMemberRead(
             user_id=user.id,
             name=user.name,
-            email=user.email,
             joined_at=membership.joined_at,
         )
         for membership, user in members
@@ -216,11 +224,18 @@ def add_project_member(
     project = _get_project_or_404(db, project_id)
     authorize(Policy.PROJECT_MANAGE_MEMBERS, current_user, project, db)
 
-    user = (
-        db.get(User, member_data.user_id)
-        if member_data.user_id is not None
-        else db.scalar(select(User).where(User.email == str(member_data.email)))
-    )
+    if member_data.user_id is not None:
+        user = db.get(User, member_data.user_id)
+    else:
+        users = db.scalars(
+            select(User).where(func.lower(User.name) == member_data.name.lower())
+        ).all()
+        if len(users) > 1:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Multiple users have that name; use user_id",
+            )
+        user = users[0] if users else None
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -252,7 +267,6 @@ def add_project_member(
         data=ProjectMemberRead(
             user_id=user.id,
             name=user.name,
-            email=user.email,
             joined_at=membership.joined_at,
         ),
     )
@@ -268,7 +282,7 @@ def list_project_members(
     current_user: Annotated[User, Depends(get_current_user)],
 ) -> ApiResponse[list[ProjectMemberRead]]:
     project = _get_project_or_404(db, project_id)
-    authorize(Policy.PROJECT_VIEW, current_user, project, db)
+    authorize(Policy.PROJECT_MANAGE_MEMBERS, current_user, project, db)
 
     rows = db.execute(
         select(ProjectMember, User)
@@ -280,12 +294,36 @@ def list_project_members(
         ProjectMemberRead(
             user_id=user.id,
             name=user.name,
-            email=user.email,
             joined_at=membership.joined_at,
         )
         for membership, user in rows
     ]
     return ApiResponse(message="Members fetched", data=members)
+
+
+@router.get(
+    "/{project_id}/assignees",
+    response_model=ApiResponse[list[ProjectAssigneeOption]],
+)
+def list_project_assignee_options(
+    project_id: int,
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> ApiResponse[list[ProjectAssigneeOption]]:
+    project = _get_project_or_404(db, project_id)
+    authorize(Policy.PROJECT_VIEW, current_user, project, db)
+
+    users = db.execute(
+        select(User.id, User.name)
+        .join(ProjectMember, ProjectMember.user_id == User.id)
+        .where(ProjectMember.project_id == project.id)
+        .order_by(User.name, User.id)
+    ).all()
+    options = [
+        ProjectAssigneeOption(user_id=user_id, name=name)
+        for user_id, name in users
+    ]
+    return ApiResponse(message="Task assignees fetched", data=options)
 
 
 @router.delete(
