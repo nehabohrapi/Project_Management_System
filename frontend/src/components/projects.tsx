@@ -119,6 +119,15 @@ function Projects() {
     };
   }, [accessToken, page, reload, search]);
 
+  useEffect(() => {
+    if (!notice) {
+      return;
+    }
+
+    const timeoutId = window.setTimeout(() => setNotice(""), 3000);
+    return () => window.clearTimeout(timeoutId);
+  }, [notice]);
+
   if (!session) {
     return <Navigate replace to="/login" />;
   }
@@ -192,82 +201,26 @@ function Projects() {
             </p>
           </div>
           <button
+            aria-expanded={isCreateFormOpen}
+            aria-haspopup="dialog"
             className="rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
             onClick={() => {
-              setIsCreateFormOpen((isOpen) => !isOpen);
+              setIsCreateFormOpen(true);
               setCreateError("");
             }}
             type="button"
           >
-            {isCreateFormOpen ? "Close form" : "New project"}
+            New project
           </button>
         </header>
 
         {notice && (
-          <p
-            className="mb-5 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
+          <div
+            className="fixed right-4 top-4 z-[60] rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800 shadow-lg"
             role="status"
           >
             {notice}
-          </p>
-        )}
-
-        {isCreateFormOpen && (
-          <form
-            className="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6"
-            onSubmit={handleCreateProject}
-          >
-            <h2 className="mb-4 font-semibold">Create a project</h2>
-            <div className="grid gap-4 md:grid-cols-2">
-              <div>
-                <label
-                  className="mb-2 block text-sm font-medium text-slate-700"
-                  htmlFor="project-name"
-                >
-                  Project name
-                </label>
-                <input
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
-                  id="project-name"
-                  maxLength={150}
-                  onChange={(event) => setProjectName(event.target.value)}
-                  placeholder="e.g. Website redesign"
-                  required
-                  value={projectName}
-                />
-              </div>
-              <div>
-                <label
-                  className="mb-2 block text-sm font-medium text-slate-700"
-                  htmlFor="project-description"
-                >
-                  Description <span className="font-normal text-slate-400">(optional)</span>
-                </label>
-                <textarea
-                  className="min-h-11 w-full resize-y rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
-                  id="project-description"
-                  onChange={(event) => setDescription(event.target.value)}
-                  placeholder="What is this project about?"
-                  rows={2}
-                  value={description}
-                />
-              </div>
-            </div>
-            {createError && (
-              <p className="mt-4 text-sm text-rose-700" role="alert">
-                {createError}
-              </p>
-            )}
-            <div className="mt-4 flex justify-end">
-              <button
-                className="rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
-                disabled={isSaving}
-                type="submit"
-              >
-                {isSaving ? "Creating..." : "Create project"}
-              </button>
-            </div>
-          </form>
+          </div>
         )}
 
         <section className="mb-6 flex flex-wrap items-center justify-between gap-4">
@@ -430,6 +383,110 @@ function Projects() {
           </>
         )}
       </main>
+      {isCreateFormOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !isSaving) {
+              setIsCreateFormOpen(false);
+              setCreateError("");
+            }
+          }}
+        >
+          <section
+            aria-labelledby="create-project-title"
+            aria-modal="true"
+            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-xl"
+            role="dialog"
+          >
+            <div className="mb-5 flex items-start justify-between gap-4">
+              <div>
+                <h2 className="text-xl font-bold" id="create-project-title">
+                  Create a project
+                </h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  Add a project to organize your team&apos;s work.
+                </p>
+              </div>
+              <button
+                aria-label="Close create project form"
+                className="rounded-lg px-2 py-1 text-lg text-slate-500 hover:bg-slate-100"
+                disabled={isSaving}
+                onClick={() => {
+                  setIsCreateFormOpen(false);
+                  setCreateError("");
+                }}
+                type="button"
+              >
+                x
+              </button>
+            </div>
+            <form onSubmit={handleCreateProject}>
+              <div className="grid gap-4">
+                <div>
+                  <label
+                    className="mb-2 block text-sm font-medium text-slate-700"
+                    htmlFor="project-name"
+                  >
+                    Project name
+                  </label>
+                  <input
+                    autoFocus
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                    id="project-name"
+                    maxLength={150}
+                    onChange={(event) => setProjectName(event.target.value)}
+                    placeholder="e.g. Website redesign"
+                    required
+                    value={projectName}
+                  />
+                </div>
+                <div>
+                  <label
+                    className="mb-2 block text-sm font-medium text-slate-700"
+                    htmlFor="project-description"
+                  >
+                    Description <span className="font-normal text-slate-400">(optional)</span>
+                  </label>
+                  <textarea
+                    className="min-h-24 w-full resize-y rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                    id="project-description"
+                    onChange={(event) => setDescription(event.target.value)}
+                    placeholder="What is this project about?"
+                    rows={3}
+                    value={description}
+                  />
+                </div>
+              </div>
+              {createError && (
+                <p className="mt-4 text-sm text-rose-700" role="alert">
+                  {createError}
+                </p>
+              )}
+              <div className="mt-6 flex justify-end gap-3">
+                <button
+                  className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                  disabled={isSaving}
+                  onClick={() => {
+                    setIsCreateFormOpen(false);
+                    setCreateError("");
+                  }}
+                  type="button"
+                >
+                  Cancel
+                </button>
+                <button
+                  className="rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
+                  disabled={isSaving}
+                  type="submit"
+                >
+                  {isSaving ? "Creating..." : "Create project"}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

@@ -202,6 +202,15 @@ function Dashboard() {
     }
   }, [data, location.hash]);
 
+  useEffect(() => {
+    if (!notice) {
+      return;
+    }
+
+    const timeoutId = window.setTimeout(() => setNotice(""), 3000);
+    return () => window.clearTimeout(timeoutId);
+  }, [notice]);
+
   const handleProjectSearch = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const query = projectSearchInput.trim();
@@ -234,11 +243,10 @@ function Dashboard() {
       setProjectName("");
       setProjectDescription("");
       setIsCreateFormOpen(false);
-      setProjectSearchInput(createdName);
+      setProjectSearchInput("");
       setProjectResults([]);
       setProjectResultTotal(0);
-      setProjectSearchRetry((attempt) => attempt + 1);
-      setProjectSearch(createdName);
+      setProjectSearch(null);
       setData((currentData) =>
         currentData
           ? {
@@ -328,14 +336,15 @@ function Dashboard() {
             </form>
             <button
               aria-expanded={isCreateFormOpen}
+              aria-haspopup="dialog"
               className="whitespace-nowrap rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
               onClick={() => {
-                setIsCreateFormOpen((isOpen) => !isOpen);
+                setIsCreateFormOpen(true);
                 setCreateProjectError("");
               }}
               type="button"
             >
-              {isCreateFormOpen ? "Close form" : "Create project"}
+              Create project
             </button>
             <button
               className="whitespace-nowrap rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
@@ -450,74 +459,13 @@ function Dashboard() {
           </section>
         )}
 
-        {isCreateFormOpen && (
-          <form
-            className="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6"
-            id="dashboard-create-project"
-            onSubmit={handleCreateProject}
-          >
-            <h2 className="mb-4 font-semibold">Create a project</h2>
-            <div className="grid gap-4 md:grid-cols-2">
-              <div>
-                <label
-                  className="mb-2 block text-sm font-medium text-slate-700"
-                  htmlFor="dashboard-project-name"
-                >
-                  Project name
-                </label>
-                <input
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
-                  id="dashboard-project-name"
-                  maxLength={150}
-                  onChange={(event) => setProjectName(event.target.value)}
-                  placeholder="e.g. Website redesign"
-                  required
-                  value={projectName}
-                />
-              </div>
-              <div>
-                <label
-                  className="mb-2 block text-sm font-medium text-slate-700"
-                  htmlFor="dashboard-project-description"
-                >
-                  Description <span className="font-normal text-slate-400">(optional)</span>
-                </label>
-                <textarea
-                  className="min-h-11 w-full resize-y rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
-                  id="dashboard-project-description"
-                  onChange={(event) =>
-                    setProjectDescription(event.target.value)
-                  }
-                  placeholder="What is this project about?"
-                  rows={2}
-                  value={projectDescription}
-                />
-              </div>
-            </div>
-            {createProjectError && (
-              <p className="mt-4 text-sm text-rose-700" role="alert">
-                {createProjectError}
-              </p>
-            )}
-            <div className="mt-4 flex justify-end">
-              <button
-                className="rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
-                disabled={isCreatingProject}
-                type="submit"
-              >
-                {isCreatingProject ? "Creating..." : "Create project"}
-              </button>
-            </div>
-          </form>
-        )}
-
         {notice && (
-          <p
-            className="mb-5 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
+          <div
+            className="fixed right-4 top-4 z-[60] rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800 shadow-lg"
             role="status"
           >
             {notice}
-          </p>
+          </div>
         )}
 
         {data && (
@@ -754,6 +702,118 @@ function Dashboard() {
         )}
 
       </main>
+      {isCreateFormOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !isCreatingProject) {
+              setIsCreateFormOpen(false);
+              setCreateProjectError("");
+            }
+          }}
+        >
+          <section
+            aria-labelledby="dashboard-create-project-title"
+            aria-modal="true"
+            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-xl"
+            role="dialog"
+          >
+            <div className="mb-5 flex items-start justify-between gap-4">
+              <div>
+                <h2
+                  className="text-xl font-bold"
+                  id="dashboard-create-project-title"
+                >
+                  Create a project
+                </h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  Add a project to organize your team&apos;s work.
+                </p>
+              </div>
+              <button
+                aria-label="Close create project form"
+                className="rounded-lg px-2 py-1 text-lg text-slate-500 hover:bg-slate-100"
+                disabled={isCreatingProject}
+                onClick={() => {
+                  setIsCreateFormOpen(false);
+                  setCreateProjectError("");
+                }}
+                type="button"
+              >
+                x
+              </button>
+            </div>
+            <form
+              id="dashboard-create-project"
+              onSubmit={handleCreateProject}
+            >
+              <div className="grid gap-4">
+                <div>
+                  <label
+                    className="mb-2 block text-sm font-medium text-slate-700"
+                    htmlFor="dashboard-project-name"
+                  >
+                    Project name
+                  </label>
+                  <input
+                    autoFocus
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                    id="dashboard-project-name"
+                    maxLength={150}
+                    onChange={(event) => setProjectName(event.target.value)}
+                    placeholder="e.g. Website redesign"
+                    required
+                    value={projectName}
+                  />
+                </div>
+                <div>
+                  <label
+                    className="mb-2 block text-sm font-medium text-slate-700"
+                    htmlFor="dashboard-project-description"
+                  >
+                    Description <span className="font-normal text-slate-400">(optional)</span>
+                  </label>
+                  <textarea
+                    className="min-h-24 w-full resize-y rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                    id="dashboard-project-description"
+                    onChange={(event) =>
+                      setProjectDescription(event.target.value)
+                    }
+                    placeholder="What is this project about?"
+                    rows={3}
+                    value={projectDescription}
+                  />
+                </div>
+              </div>
+              {createProjectError && (
+                <p className="mt-4 text-sm text-rose-700" role="alert">
+                  {createProjectError}
+                </p>
+              )}
+              <div className="mt-6 flex justify-end gap-3">
+                <button
+                  className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                  disabled={isCreatingProject}
+                  onClick={() => {
+                    setIsCreateFormOpen(false);
+                    setCreateProjectError("");
+                  }}
+                  type="button"
+                >
+                  Cancel
+                </button>
+                <button
+                  className="rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
+                  disabled={isCreatingProject}
+                  type="submit"
+                >
+                  {isCreatingProject ? "Creating..." : "Create project"}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
     </div>
   );
 }
